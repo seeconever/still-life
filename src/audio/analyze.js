@@ -1,0 +1,12 @@
+// Measuring instead of listening: where does each cue really start, and does the loop close.
+import { BEATS } from '../timeline.js';
+import { SVF } from './dsp.js';
+const BANDS = [[60, 250], [250, 900], [900, 3000], [3000, 12000]], HOP = 96;
+/** Energy per 2 ms hop in four bands, dB. */
+function bands(L, R, sr) { return BANDS.map(([lo, hi]) => { const h = new SVF(sr, lo), l = new SVF(sr, hi), o = []; let e = 0; for (let i = 0; i < L.length; i++) { h.run(L[i] + R[i]); l.run(h.hp); e += l.lp * l.lp; if (i % HOP === HOP - 1) { o.push(10 * Math.log10(e / HOP + 1e-9)); e = 0; } } return o; }); }
+/** The steepest rise near t: 6 ms after against 24 ms before, summed over the bands. */
+function onset(b, t, sr, win) { const n = b[0].length, at = (x, i) => x[((i % n) + n) % n], c = Math.round(t * sr / HOP), w = Math.round(win * sr / HOP); let best = { v: 0, i: 0 };
+  for (let i = c - w; i <= c + w; i++) { let v = 0; for (const x of b) { let a = 0, p = 0; for (let k = 0; k < 3; k++) a += at(x, i + k) / 3; for (let k = 1; k <= 12; k++) p += at(x, i - k) / 12; v += Math.max(0, a - p) / b.length; } if (v > best.v + 1e-6) best = { v, i }; } return best.v < 1 ? { ms: null, v: best.v } : { ms: Math.round((best.i * HOP / sr - t) * 1000), v: best.v }; }
+/** For every beat: 'own' = when the first of its own effects passes 20% of its peak, 'mix' = the steepest rise found blind in the finished master. */
+export function cueOnsets({ L, R, events, sr }, win = 0.04) { const m = bands(L, R, sr); return Object.entries(BEATS).map(([name, t]) => { const a = onset(m, t, sr, win), starts = events.filter(v => Math.abs(v.t - t) < 0.011 && v.gain >= 0.17).map(e => { let i = 0; while (i < e.x.length && Math.abs(e.x[i]) < 0.2) i++; return (e.t + i / sr - t) * 1000; }), own = starts.length ? +Math.min(...starts).toFixed(1) : null; return { name, t, own, mix: a.ms, rise: a.v }; }); }
+export function seam(L, R, sr) { const n = L.length, d = (x, i) => Math.abs(x[(i + 1) % n] - x[i]); let s = 0, largest = 0; const w = Math.round(sr * 0.01); for (let i = 1; i <= w; i++) { const q = [d(L, n - 1 - i), d(R, n - 1 - i), d(L, i), d(R, i)]; for (const v of q) { s += v; if (v > largest) largest = v; } } const rms = (a, b) => { let e = 0; for (let i = a; i < b; i++) e += L[i] * L[i] + R[i] * R[i]; return 10 * Math.log10(e / (2 * (b - a)) + 1e-12); }; return { step: Math.max(d(L, n - 1), d(R, n - 1)), typical: s / (4 * w), largest, before: rms(n - w, n), after: rms(0, w) }; }

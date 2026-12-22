@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<!-- Template of the single-file player. tools/build-player.mjs fills in the code, the assets and the soundtrack. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0907; color: #e9dcc3; font: 14px/1.4 Georgia, 'Times New Roman', serif; }
+  body > canvas { position: fixed; inset: 0; margin: auto; display: block; width: min(100vw, 177.78vh) !important; height: min(56.25vw, 100vh) !important; }
+  #start { position: fixed; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 18px; background: #0c0907; text-align: center; }
+  #start h1 { margin: 0; font-weight: 400; font-size: 30px; letter-spacing: .22em; text-indent: .22em; }
+  button, select { font: inherit; color: inherit; background: #241a12; border: 1px solid #7a5c33; border-radius: 3px; padding: 7px 14px; cursor: pointer; }
+  button:hover, select:hover { background: #35271a; } :focus-visible { outline: 2px solid #e2b45f; outline-offset: 2px; }
+  #start button { font-size: 18px; padding: 10px 34px; } #start button:disabled { opacity: .5; cursor: default; }
+  #bar { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; align-items: center; padding: 26px 16px 12px; background: linear-gradient(transparent, #0c0907d9); transition: opacity .3s; }
+  body.idle #bar { opacity: 0; } body.idle { cursor: none; } #seek { flex: 1; min-width: 60px; accent-color: #e2b45f; } #time { min-width: 7.5em; text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div id="start"><h1></h1><div id="msg" role="status">Hanging the paintings…</div><button id="go" disabled>Play</button></div>
+<div id="bar"><button id="play" aria-label="Play or pause">Pause</button><input id="seek" type="range" min="0" step="0.01" value="0" aria-label="Time"><span id="time"></span><button id="mute">Mute</button>
+  <select id="size" aria-label="Picture size"><option value="1920x1080">1080p</option><option value="1280x720" selected>720p</option><option value="960x540">540p</option></select><select id="finish" aria-label="Quality while playing"><option value="live" selected>Live</option><option value="film">Film quality (slow)</option></select><button id="full">Full screen</button></div>
+<script id="data" type="application/json">"__DATA__"</script>
+<script>
+(() => {
+  const D = window.__PLAYER = JSON.parse(document.getElementById('data').textContent), $ = (id) => document.getElementById(id); window.__FILM_SEARCH = '?render=1&player=1';
+  const bytes = (b64) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }; D.bytes = bytes;
+  // assets: any URL that points into the repo is answered from memory
+  const base = 'https://film.local/' + (D.dir ? D.dir + '/' : ''), urls = {}, find = (u) => { u = String(u); if (/^(blob|data):/.test(u)) return null; let p; try { p = new URL(u.startsWith(document.baseURI.replace(/[^/]*$/, '')) ? u.slice(document.baseURI.replace(/[^/]*$/, '').length) : u, base); } catch { return null; } const k = decodeURIComponent(p.pathname.slice(1)); return p.host === 'film.local' && D.assets[k] ? k : null; };
+  const blob = (k) => urls[k] ??= URL.createObjectURL(new Blob([bytes(D.assets[k][1])], { type: D.assets[k][0] })), swap = (u) => { const k = find(u); return k ? blob(k) : u; };
+  const F = window.fetch; window.fetch = (r, o) => { const k = find(r instanceof Request ? r.url : r); return k ? Promise.resolve(new Response(bytes(D.assets[k][1]), { headers: { 'Content-Type': D.assets[k][0] } })) : F(r, o); };
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(u) { src.set.call(this, swap(u)); } });
+  if (window.FontFace) window.FontFace = class extends FontFace { constructor(n, s, d) { super(n, typeof s === 'string' ? s.replace(/url\((['"]?)([^'")]+)\1\)/g, (_, q, u) => `url("${swap(u)}")`) : s, d); } };
+  const imports = {}; for (const k in D.mods) imports[k] = URL.createObjectURL(new Blob([D.mods[k]], { type: 'text/javascript' }));
+  const im = document.createElement('script'); im.type = 'importmap'; im.textContent = JSON.stringify({ imports }); document.head.append(im);
+  document.querySelector('h1').textContent = D.title; const fail = (e) => { $('msg').textContent = 'The film could not start: ' + (e && e.message || e); };
+  addEventListener('error', (e) => fail(e.error || e.message)); addEventListener('unhandledrejection', (e) => fail(e.reason));
+
+  let ac, gain, sound, node, playing = false, t = 0, t0 = 0, busy = false, last = -1, idle; const now = () => ac ? ac.currentTime : performance.now() / 1000;
+  const wrap = (x) => ((x % D.duration) + D.duration) % D.duration, size = () => $('size').value.split('x').map(Number);
+  const draw = async (x) => { if (busy) return; busy = true; const [w, h] = size(), f = Math.floor(x * D.fps + 1e-6) / D.fps, live = playing && $('finish').value === 'live', key = f + '|' + w + '|' + live; if (key !== last) { last = key; await window.__film.frame(f, w, h, 'none', live ? 1 : null); } $('seek').value = x; $('time').textContent = x.toFixed(1) + ' / ' + D.duration.toFixed(1) + ' s'; busy = false; };
+  const stop = () => { if (node) { node.stop(); node.disconnect(); node = null; } };
+  const start = () => { stop(); t0 = now() - t; if (sound) { node = ac.createBufferSource(); node.buffer = sound; node.loop = true; node.loopStart = 0; node.loopEnd = Math.min(D.duration, sound.duration); node.connect(gain); node.start(0, t); } };
+  const set = (p) => { if (p === playing) return; if (!p) t = wrap(now() - t0); playing = p; $('play').textContent = p ? 'Pause' : 'Play'; if (p) start(); else { stop(); draw(t).catch(fail); } };
+  const loop = () => { if (playing) { t = wrap(now() - t0); draw(t).catch(fail); } requestAnimationFrame(loop); };
+  const seek = (x) => { t = wrap(x); last = -1; if (playing) start(); draw(t).catch(fail); }, wake = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => playing && document.body.classList.add('idle'), 2200); };
+  $('seek').max = D.duration; $('seek').oninput = (e) => seek(+e.target.value); $('play').onclick = () => set(!playing); $('size').onchange = () => { last = -1; draw(t).catch(fail); }; $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  $('mute').onclick = () => { if (!gain) return; const m = gain.gain.value > 0; gain.gain.value = m ? 0 : 1; $('mute').textContent = m ? 'Unmute' : 'Mute'; }; addEventListener('pointermove', wake);
+  addEventListener('keydown', (e) => { wake(); if (e.target.tagName === 'SELECT' || !$('start').hidden && $('start').isConnected) return; if (e.code === 'Space') { if (e.target.tagName !== 'BUTTON') { e.preventDefault(); set(!playing); } } else if (e.target.id !== 'seek' && e.code === 'ArrowRight') seek(t + 1 / D.fps); else if (e.target.id !== 'seek' && e.code === 'ArrowLeft') seek(t - 1 / D.fps); });
+  (async () => {
+    for (let i = 0; i < D.entries; i++) await import('@entry/' + i); if (!window.__film) throw new Error('the page did not define window.__film'); await window.__film.ready;
+    // compile every shader before the first play: one light frame from each part of the film
+    const warm = [1.4, 1.7, 2.4, 3.1, 3.8, 4.6, 5.3, 5.5, 6.1, 6.85, 7.5, 8.9, 9.5, 9.8, 10.3, 10.6, 10.8, 11.2, 11.6, 11.9, 12.3, 13.1, 13.35, 14, 16.35, 17]; for (let i = 0; i < warm.length; i++) { $('msg').textContent = 'Lighting the lamps ' + (i + 1) + ' / ' + warm.length; await new Promise(r => setTimeout(r)); await window.__film.frame(warm[i], ...size(), 'none', 1); }
+    await draw(0); $('msg').textContent = D.audio ? 'With sound. Loops every ' + D.duration + ' seconds.' : 'Silent version.'; $('go').disabled = false; $('go').focus();
+    $('go').onclick = async () => { $('go').disabled = true; if (D.audio) { ac = new AudioContext({ sampleRate: 48000 }); gain = ac.createGain(); gain.connect(ac.destination); await ac.resume(); sound = await ac.decodeAudioData(bytes(D.audio).buffer); D.sound = sound; } $('start').remove(); set(true); wake(); loop(); };
+  })().catch(fail);
+})();
+</script>
+</body>
+</html>

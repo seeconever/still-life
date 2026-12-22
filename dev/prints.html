@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0"><script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/examples/jsm/"}}</script>
+<script type="module">
+// The two prints as they will hang: a lit plane under a raking warm light. ?p=wave|mosaic  view=wide|macro  cx,cy,z = look point and distance,
+// la = light angle, flat=1 = bare colour, fake=1 = a stand-in path while the mascot is a stub.
+import * as THREE from 'three'; import { createMascot } from '../src/mascot.js'; import { PAINTINGS, EYE, BEATS, placeAt } from '../src/timeline.js';
+const q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d, name = q.get('p') || 'wave', P = PAINTINGS[name];
+let r, target, painting, mesh, scene, cam; window.stats = [];
+const FS = `precision highp float; in vec2 vUv; in vec3 wp; out vec4 o; uniform sampler2D a,b; uniform vec3 lp,cp; uniform float flat_, mb;
+float D(float h,float r){ float a=r*r,a2=a*a,d=h*h*(a2-1.)+1.; return a2/(3.14159*d*d); }
+void main(){ vec3 al=texture(a,vUv).rgb; vec4 g=texture(b,vUv); vec2 nx=g.xy*2.-1.; vec3 n=normalize(vec3(nx,mb>.5?sqrt(max(1.-dot(nx,nx),.02)):g.b*2.-1.)); float ro=clamp(g.a,.06,1.), met=mb*g.b;
+ vec3 v=normalize(cp-wp), c=vec3(0.); vec3 f0=mix(vec3(.04),al,met), df=al*(1.-met);
+ for(int i=0;i<3;i++){ vec3 L=i==0?lp-wp:i==1?vec3(-3.,2.,7.):vec3(2.5,5.,5.); vec3 col=i==0?vec3(1.,.80,.56)*30./max(dot(L,L),4.)*2.1:i==1?vec3(.55,.62,.8)*.55:vec3(1.,.85,.66)*.5; if(i>0) col*=mix(1.,.3,met); vec3 l=normalize(L),h=normalize(l+v); float nl=max(dot(n,l),0.),nv=max(dot(n,v),.05),nh=max(dot(n,h),0.),vh=max(dot(v,h),0.); float k=(ro+1.)*(ro+1.)/8.; float G=1./((nl*(1.-k)+k)*(nv*(1.-k)+k)*4.); vec3 F=f0+(1.-f0)*pow(1.-vh,5.); c+=col*nl*(df/3.14159*2.2+F*min(D(nh,ro)*G,12.)*(i==0?1.+1.2*met:1.)); }
+ vec3 rv=reflect(-v,n); c+=f0*mix(vec3(.34,.29,.24),vec3(.80,.62,.40),smoothstep(-.4,.7,rv.y))*met*.9+df*vec3(.20,.19,.21); if(flat_>.5) c=al; c=c*(2.51*c*.6+.03)/(c*.6*(2.43*c*.6+.59)+.14)*.6*1.; o=vec4(pow(clamp(flat_>.5?al:c,0.,1.),vec3(1./2.2)),1.); }`;
+const ready = (async () => {
+  r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.append(r.domElement);
+  let m = await createMascot({ THREE }); const stub = Math.abs(m.where(4.0).x - m.where(5.0).x) < 0.05; window.stubbed = stub;
+  if (stub) { const { boardAt } = await import('../src/mascot/acting.js'); const base = m, k = (t, a, b) => (t - a) / (b - a); m = { where(t) { const w = base.where(t); let u = null; if (w.place === 'wave') { u = t < 8 ? k(t, 3.6, 5.25) : 1 - k(t, 11.3, 11.7); const b = boardAt(t); w.x = b.x; w.y = b.y; w.a = b.angle; } if (w.place === 'mosaic') { u = t < 8 ? k(t, 5.45, 6.75) : 1 - k(t, 10.8, 11.2); w.x = P.x - 4.1 + 8.2 * u; w.y = -1.95 + 0.08 * Math.abs(Math.sin(u * 19)); } return w; }, create(l) { const c = base.create(l), up = c.update; return { root: c.root, look: l, update(t) { up(t); const w = m.where(t); c.root.position.set(w.x, w.y, w.z); c.root.rotation.z = (w.a || 0) * 0.7; } }; } }; }
+  const t0 = performance.now(); painting = await (await import(`../src/paintings/${name}.js`)).create({ THREE, renderer: r, mascot: m }); console.log('[film] create', Math.round(performance.now() - t0), 'ms', 'stub', stub, painting.count || '', painting.steps ? JSON.stringify(painting.steps.map(s => s.map(v => +v.toFixed(2)))) : '');
+  const [W, H] = painting.size; target = new THREE.WebGLMultipleRenderTargets(W, H, 2, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); target.texture.forEach(x => x.anisotropy = 8); target.texture[0].type = THREE.HalfFloatType;
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x100c0a); mesh = new THREE.Mesh(new THREE.PlaneGeometry(P.w, P.h), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: 'out vec2 vUv; out vec3 wp; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }', fragmentShader: FS, uniforms: { a: { value: target.texture[0] }, b: { value: target.texture[1] }, lp: { value: new THREE.Vector3() }, cp: { value: new THREE.Vector3() }, flat_: { value: num('flat', 0) }, mb: { value: painting.metalInB ? 1 : 0 } } })); mesh.position.set(P.x, P.y, 0); scene.add(mesh);
+})();
+const gl = () => r.getContext(), sync = () => gl().readPixels(0, 0, 1, 1, gl().RGBA, gl().UNSIGNED_BYTE, new Uint8Array(4));
+window.__film = { ready, frame(t, w, h, o = {}) { const g = (k, d) => o[k] ?? num(k, d);
+  r.setPixelRatio(1); r.setSize(w, h); r.setRenderTarget(null); sync(); const t0 = performance.now(); painting.render(t, target); r.setRenderTarget(target); sync(); r.setRenderTarget(null); stats.push(performance.now() - t0); console.log('[film] ms', stats.at(-1).toFixed(1), painting.prof ? JSON.stringify(painting.prof) : '');
+  cam = new THREE.PerspectiveCamera(30, w / h, .05, 60); const z = g('z', 5.25 / 2 / Math.tan(Math.PI / 12)), cx = P.x + g('cx', 0), cy = P.y + g('cy', 0); cam.position.set(cx + g('ox', 0), cy + g('oy', 0), z); cam.lookAt(cx, cy, 0);
+  const la = g('la', 2.5); mesh.material.uniforms.lp.value.set(P.x + Math.cos(la) * 5.6, P.y + Math.sin(la) * 4.6, g('lz', 2.6)); mesh.material.uniforms.cp.value.copy(cam.position); r.setRenderTarget(null); r.render(scene, cam); return r.domElement.toDataURL('image/jpeg', .93); } };
+</script>

@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#111"><script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/examples/jsm/"}}</script>
+<script type="module">
+// Mascot test stage: plain stand-ins for wall, canvases and mouldings. ?mode=film | looks | poses | orange ; &look= forces a look ; &cam=wide|follow|front
+import * as THREE from 'three'; import { createMascot, act, FOOTPRINTS } from '../src/mascot.js'; import { createOrange } from '../src/orange.js';
+import { PAINTINGS, EYE, FLOOR_Y, placeAt, torchAt, lerp, smooth, loopT } from '../src/timeline.js';
+const q = new URLSearchParams(location.search), mode = q.get('mode') || 'film', camMode = q.get('cam') || 'follow'; let r, s, cam, m, C = {}, O = {}, key;
+const box = (w, h, d, x, y, z, c, ro = 0.7) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: c, roughness: ro })); b.position.set(x, y, z); b.receiveShadow = b.castShadow = true; s.add(b); return b; };
+function env() { const e = new THREE.Scene(), g = (w, h, x, y, z, c, k) => { const b = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: 2 })); b.position.set(x, y, z); b.lookAt(0, 0, 0); e.add(b); };
+  e.background = new THREE.Color(0x15100c); g(5, 3, -5, 6, 4, 0xffdcae, 9); g(3, 5, 7, 2, 3, 0x7fa4ff, 2.2); g(8, 1, 0, 3, 8, 0xffe8cc, 4); g(9, 9, 0, -6, 0, 0x4a2c1c, 0.8); return new THREE.PMREMGenerator(r).fromScene(e, 0.02).texture; }
+const ready = (async () => {
+  r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.append(r.domElement); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+  s = new THREE.Scene(); s.background = new THREE.Color(0x1a1411); s.environment = env(); s.environmentIntensity = 0.6; cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 200);
+  key = new THREE.DirectionalLight(0xffd9ae, 2.7); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 30 }); key.shadow.bias = -0.0006; key.shadow.normalBias = 0.02; s.add(key, key.target); s.add(new THREE.HemisphereLight(0xffe6c8, 0x3a2430, 0.55));
+  m = await createMascot({ instances: 6 }); const looks = ['paint', 'oil', 'print', 'mosaic', 'master'];
+  if (mode === 'film') {
+    for (const l of looks) { C[l] = m.create(l); s.add(C[l].root); }
+    box(80, 0.2, 14, 0, FLOOR_Y - 0.1, 7, 0x2a1a12, 0.4);
+    let x0 = -30; const walls = []; for (const p of Object.values(PAINTINGS)) { walls.push([x0, p.x - p.w / 2]); x0 = p.x + p.w / 2; box(p.w, 6 - p.h / 2 + 0, 0.2, p.x, (6 + p.h / 2) / 2, -0.11, 0x3a1a18); box(p.w, 5.5 - p.h / 2, 0.2, p.x, (-5.5 - p.h / 2) / 2, -0.11, 0x3a1a18); } walls.push([x0, 30]); for (const [a, b] of walls) box(b - a, 11.5, 0.2, (a + b) / 2, 0.25, -0.11, 0x3a1a18);
+    for (const p of Object.values(PAINTINGS)) { const f = p.frame, g = 0xa87a30; for (const k of [-1, 1]) { box(f, p.h + 2 * f, 0.5, p.x + k * (p.w / 2 + f / 2), 0, 0.25, g, 0.35); box(p.w, f, 0.5, p.x, k * (p.h / 2 + f / 2), 0.25, g, 0.35); } }
+    const H = PAINTINGS.home; box(3.4, 0.25, 2, H.x, -1.875, -1.1, 0x5a1f2c); box(5.4, 7, 0.1, H.x, 0, -3, 0x3b3224); box(5.4, 0.1, 3, H.x, -2.6, -1.5, 0x241a12);
+    box(9, 7, 0.1, PAINTINGS.wave.x, 0, -3, 0xb9b08c); box(8.6, 7, 0.1, PAINTINGS.mosaic.x, 0, -3, 0x9a7426, 0.3); box(8.6, 0.1, 3, PAINTINGS.mosaic.x, -1.95, -1.6, 0x5c4a2a);
+    const S = PAINTINGS.still; box(9, 7, 0.1, S.x, 0, -5.6, 0x231a14); box(8.6, 0.1, 5.4, S.x, -1.95, -2.85, 0x5a3b22);
+    O.home = createOrange('master'); s.add(O.home.root); O.pile = []; for (let l = 0; l < 4; l++) for (let i = 0; i < 9 - l * 2; i++) { const a = i * 6.283 / (9 - l * 2) + l * 0.5, R = 1.25 - l * 0.33, o = createOrange('master'); o.set({ x: S.x + 0.9 + R * Math.cos(a), y: -1.54 + l * 0.6, z: -2.7 + R * Math.sin(a), r: 0.36, rx: a, ry: a * 3, rz: 0, scale: 1, bite: 0, visible: true }); if (Math.hypot(o.root.position.x - 12.55, o.root.position.y + 0.75, o.root.position.z + 2.05) > 0.5) s.add(o.root); }
+    O.foot = FOOTPRINTS.map(e => { const k = new THREE.Mesh(new THREE.CircleGeometry(e.r, 20), new THREE.MeshStandardMaterial({ color: 0xd9572f, roughness: 0.2 })); if (e.kind === 'hand') { k.rotation.y = -Math.PI / 2; k.position.set(e.x - 0.01, e.y, e.z); } else { k.rotation.x = -Math.PI / 2; k.position.set(e.x, e.y + 0.012, e.z); } s.add(k); return [e, k]; });
+  } else if (mode === 'looks' || mode === 'poses') { const l = q.get('look') || 'paint'; C.one = m.create(l); C.one.setClip(0); s.add(C.one.root); O.fl = box(9, 0.2, 9, 0, 0, 0, l === 'print' ? 0xb9ac86 : 0x4a2f20, 0.55); if (q.has('tiled')) C.one.setTiled(+q.get('tiled')); if (l === 'print') s.background = new THREE.Color(0xcfc4a0); }
+  else if (mode === 'orange') { let i = 0; for (const l of looks) for (const b of [0, 1]) { const o = createOrange(l); o.set({ x: (i % 5 - 2) * 1.0, y: b ? -0.5 : 0.5, z: 0, r: 0.38, rx: 0.15, ry: 0.35, rz: 0.1, scale: 1, bite: b, visible: true }); s.add(o.root); if (b) i++; } s.background = new THREE.Color(0x40302a); }
+})();
+async function overlay() { const { createTileSampler, createBodySampler } = await import('../src/mascot/sampler.js'), { tileGeometry } = await import('../src/mascot/build.js'); const k = createTileSampler(), b = createBodySampler({ count: 1500 }); const m = new THREE.InstancedMesh(tileGeometry(), new THREE.MeshBasicMaterial({ color: 0x30ff60, wireframe: true }), k.count); m.frustumCulled = false; s.add(m); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(b.at(0).position, 3)); const p = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x40a0ff, size: 0.05 })); p.frustumCulled = false; s.add(p); O.ov = (t) => { m.instanceMatrix.array.set(k.at(t)); m.instanceMatrix.needsUpdate = true; b.at(t); g.attributes.position.needsUpdate = true; }; }
+function camera(t, w, h) {
+  cam.aspect = w / h; const a = act(t), [x, y, z] = a.root;
+  if (mode === 'orange') { cam.fov = 26; cam.position.set(0, 0.4, 6.6); cam.lookAt(0, 0, 0); }
+  else if (mode === 'looks') { cam.fov = 24; const d = +(q.get('d') || 6.4), yaw = +(q.get('yaw') || 0.28); cam.position.set(x + Math.sin(yaw) * d, y + 1.55, z + Math.cos(yaw) * d); cam.lookAt(x, y + 0.92, z); }
+  else if (camMode === 'wide') { cam.fov = 34; cam.position.set(0, 0, 32); cam.lookAt(0, -0.6, 0); }
+  else if (camMode === 'shots') { const [d, ox, uy] = t < 2.2 || t > 12 ? [6.6, 0, -0.35] : t < 3.8 ? [10.5, 0, 0] : t < 5.4 ? [8.8, 0, 0] : t < 6.9 ? [8.6, 0, 0] : t < 10.4 ? [8.6, 1.1, 0] : [11, 0, 0], sx = t < 2.2 || t > 12 ? -13.2 + (x + 13.2) * 0.3 : x + ox; cam.fov = 30; cam.position.set(sx, y * 0.3 + 0.1 + uy, d); cam.lookAt(sx, y * 0.3 - 0.3, -0.5); }
+  else { const near = q.get('d') ? +q.get('d') : 8.2, sx = t < 2.2 || t > 12 ? -13.2 : x; cam.fov = 30; cam.position.set(sx * 0.9 + x * 0.1 + +(q.get('side') || 0), y * 0.35 + 0.35 + +(q.get('up') || 0), near); cam.lookAt(sx * 0.8 + x * 0.2, y * 0.35 - 0.2, -0.4); }
+  if (O.fl) O.fl.position.set(x, Math.min(...a.feet.map(f => f.p.y)) - 0.1, z);
+  cam.updateProjectionMatrix(); key.target.position.set(x, y + 0.8, z); key.position.set(x - 4.5, y + 7, z + 7.5);
+}
+const lab = document.createElement('canvas');
+window.__film = { ready: ready.then(() => q.has('samples') && overlay()), frame(t, w, h) { t = loopT(t); O.ov?.(t); if (r.domElement.width !== w || r.domElement.height !== h) r.setSize(w, h); camera(t, w, h);
+  if (mode === 'film') { const p = placeAt(t); for (const l in C) { const v = l === 'paint' ? act(t).root[2] > -1.4 : p.look === l || (p.place === 'hall' && ['wave', 'mosaic', 'still', 'home'].some(n => m.near(t, n) && { wave: 'print', mosaic: 'mosaic', still: 'master', home: t > 6 ? 'mosaic' : 'oil' }[n] === l)); C[l].root.visible = v; if (v) C[l].update(t); }
+    O.home.root.visible = t < 8.1; if (t < 8.1) O.home.update(t); for (const [e, k] of O.foot) k.visible = t >= e.t; }
+  else if (C.one) C.one.update(t);
+  r.render(s, cam); const u = r.domElement.toDataURL('image/jpeg', 0.93); if (!q.has('label')) return u; lab.width = w; lab.height = h; const g = lab.getContext('2d'); g.drawImage(r.domElement, 0, 0); g.fillStyle = '#fff'; g.font = '16px sans-serif'; g.fillText(t.toFixed(2), 6, 18); return lab.toDataURL('image/jpeg', 0.92); } };
+if (!q.has('render')) ready.then(() => { const t0 = performance.now(); (function L() { __film.frame((performance.now() - t0) / 1000, innerWidth, innerHeight); requestAnimationFrame(L); })(); });
+</script>

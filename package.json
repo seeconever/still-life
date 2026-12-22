@@ -1,0 +1,19 @@
+{
+  "name": "still-life",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "STILL LIFE: an 18-second film about a hungry painting. Every frame is rendered by code.",
+  "devDependencies": {
+    "playwright": "^1.64.1"
+  },
+  "scripts": {
+    "snap": "node tools/snap.mjs",
+    "audio": "node tools/render-audio.mjs",
+    "render": "node tools/render.mjs",
+    "player": "node tools/build-player.mjs",
+    "encode": "node tools/encode.mjs",
+    "build": "node tools/render-audio.mjs && node tools/render.mjs && node tools/build-player.mjs && node tools/encode.mjs"
+  }
+}

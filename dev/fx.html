@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000"><canvas id="c"></canvas><script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/examples/jsm/"}}</script>
+<script type="module">
+// FX test page: the whole film with src/fx on top. ?stub=1 = placeholder canvases, ?n=4 = exposures per frame, ?nofx=1, ?only=home,wave = real paintings.
+// window.__film.cam([x,y,z,lx,ly,lz,fov]) frees the camera, cam(null) gives it back; load(url) swaps the fx module without a reload.
+import * as THREE from 'three'; import { createFilm } from '../src/film.js'; import * as MASCOT from '../src/mascot.js';
+const q = new URLSearchParams(location.search), c = document.getElementById('c'); let film, fx = null, free = null, own = null, view = null;
+async function load(url) { const m = await import(url); if (fx) { film.scene.remove(fx.group); fx.group.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); } fx = null; own = m; if (q.has('nofx')) return; const a = performance.now(); fx = await m.create({ THREE, renderer: film.renderer, mascot: await MASCOT.createMascot({ instances: 1 }) }); film.scene.add(fx.group); console.log('[film] fx', Math.round(performance.now() - a), 'ms'); }
+const ready = createFilm({ canvas: c, stub: q.has('stub'), only: q.get('only')?.split(',') || null, log: (s) => console.log('[film]', s, Math.round(performance.now()), 'ms') }).then(async (f) => {
+  film = f; view = f.view; const inner = f.scene.children.find(o => o.name === 'fx'); if (inner) f.scene.remove(inner); f.view = (t) => { let v = view(t); if (free) v = { ...v, pos: free.slice(0, 3), look: free.slice(3, 6), fov: free[6] || 35, focus: free.slice(3, 6), ap: 0.03, roll: 0, region: { x: free[3], y: free[4], z: 1, r: 9 } }; return v; };
+  const up = f.hall.update; f.hall.update = (t, ...r) => { up(t, ...r); if (fx && !f.fx) { fx.update(t); own.applyBulge?.(f.hall.canvases, fx.bulge(t)); } }; await load(q.get('fx') || '../src/fx/index.js'); });
+window.__film = { ready, load, cam: (v) => { free = v; }, get film() { return film; }, frame(t, w, h, n = q.has('n') ? +q.get('n') : null) { film.frame(t, w, h, { n }); return c.toDataURL('image/jpeg', 0.92); },
+  time(t, w, h, n = 1) { const g = film.renderer.getContext(), p = new Uint8Array(4), go = () => { film.frame(t, w, h, { n }); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); }; go(); const r = []; for (const on of [true, false, true, false]) { if (fx) fx.group.visible = on; let s = 0; for (let i = 0; i < 6; i++) { const a = performance.now(); go(); s += performance.now() - a; } r.push(s / 6); } if (fx) fx.group.visible = true; return r.map(v => +v.toFixed(1)); } };
+</script>

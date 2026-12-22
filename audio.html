@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STILL LIFE: the soundtrack, from code</title>
+<!-- Renders the soundtrack in the browser with the same code as tools/render-audio.mjs, loops it, shows it, saves it as WAV.
+     Needs a server because of ES modules: npx http-server . (or any static server), then open /audio.html
+     window.renderSoundtrack(sr) -> { sr, L, R, music, sfx, events, info } for scripts. -->
+<style>
+  body { margin: 0; background: #0c0907; color: #e9dcc3; font: 15px/1.5 Georgia, serif; } main { max-width: 1100px; margin: 0 auto; padding: 28px 18px; } h1 { font-weight: 400; margin: 0 0 4px; } p { margin: 0 0 16px; color: #bfae90; }
+  button { font: inherit; color: inherit; background: #241a12; border: 1px solid #7a5c33; border-radius: 3px; padding: 7px 16px; cursor: pointer; } button:disabled { opacity: .5; cursor: default; } canvas { display: block; width: 100%; margin: 16px 0; cursor: pointer; } #msg { min-height: 1.5em; }
+</style>
+</head>
+<body><main>
+<h1>Still Life, the soundtrack</h1><p>18 seconds, no samples: every pluck, footstep and falling goblet is computed here.</p>
+<button id="go">Render and loop</button> <button id="save" disabled>Save WAV</button><div id="msg" role="status"></div><canvas id="view" width="2200" height="620"></canvas>
+</main>
+<script type="module">
+import { render } from './src/audio/index.js'; import { fft } from './src/audio/dsp.js'; import { BEATS, SHOTS, DURATION } from './src/timeline.js';
+const $ = (id) => document.getElementById(id), g = $('view').getContext('2d'), W = 2200, H = 620; let s = null, ac = null, node = null, t0 = 0, pic = null; window.renderSoundtrack = (sr = 48000) => render({ sr });
+function picture() { // spectrogram (log frequency, 40 Hz..18 kHz) + waveform + the film's beats
+  const N = 4096, im = g.createImageData(W, 440), re = new Float64Array(N), io = new Float64Array(N); for (let x = 0; x < W; x++) { const c = Math.round(x / W * s.L.length); for (let i = 0; i < N; i++) { const k = (c + i - N / 2 + s.L.length) % s.L.length; re[i] = (s.L[k] + s.R[k]) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); io[i] = 0; } fft(re, io);
+    for (let y = 0; y < 440; y++) { const f = 40 * Math.pow(450, 1 - y / 440), k = Math.min(N / 2 - 1, f * N / s.sr), a = Math.floor(k), m = Math.hypot(re[a], io[a]) * (1 - k + a) + Math.hypot(re[a + 1], io[a + 1]) * (k - a), v = Math.min(1, Math.max(0, (20 * Math.log10(m + 1e-6) + 38) / 88)), o = (y * W + x) * 4; im.data[o] = 12 + 243 * Math.pow(v, 1.1); im.data[o + 1] = 9 + 200 * Math.pow(v, 2.2); im.data[o + 2] = 20 + 90 * Math.sin(Math.PI * v) * (1 - v) + 160 * v ** 6; im.data[o + 3] = 255; } }
+  g.fillStyle = '#0c0907'; g.fillRect(0, 0, W, H); g.putImageData(im, 0, 0); g.fillStyle = '#d97757'; const st = s.L.length / W; for (let x = 0; x < W; x++) { let m = 0; for (let i = Math.floor(x * st); i < (x + 1) * st; i++) m = Math.max(m, Math.abs(s.L[i]), Math.abs(s.R[i])); g.fillRect(x, 530 - m * 85, 1, m * 170); }
+  g.font = '15px Georgia'; SHOTS.forEach(h => { g.fillStyle = '#ffffff55'; g.fillRect(h.t0 / DURATION * W, 0, 2, H); }); Object.entries(BEATS).forEach(([k, t], i) => { const x = t / DURATION * W; g.fillStyle = '#ffffff40'; g.fillRect(x, 0, 1, H); g.fillStyle = '#fff'; g.fillText(k, Math.min(x + 4, W - 80), 18 + (i % 5) * 18); }); pic = g.getImageData(0, 0, W, H); }
+function play(at = 0) { node?.stop(); node = ac.createBufferSource(); const b = ac.createBuffer(2, s.L.length, s.sr); b.copyToChannel(s.L, 0); b.copyToChannel(s.R, 1); node.buffer = b; node.loop = true; node.connect(ac.destination); node.start(0, at); t0 = ac.currentTime - at; }
+(function tick() { if (node && pic) { g.putImageData(pic, 0, 0); g.fillStyle = '#ffd27a'; g.fillRect(((ac.currentTime - t0) % DURATION) / DURATION * W, 0, 3, H); } requestAnimationFrame(tick); })();
+$('go').onclick = async () => { ac ??= new AudioContext({ sampleRate: 48000 }); $('go').disabled = true; $('msg').textContent = 'Rendering, this takes some seconds…'; await new Promise(r => setTimeout(r, 40)); const a = performance.now(); s ??= render({ sr: 48000 }); picture(); await ac.resume(); play(); $('msg').textContent = `Rendered in ${((performance.now() - a) / 1000).toFixed(1)} s. Click the picture to jump.`; $('save').disabled = false; $('go').disabled = false; $('go').textContent = 'Play from the start'; };
+$('view').onclick = (e) => { if (s && ac) play(e.offsetX / $('view').clientWidth * DURATION); };
+$('save').onclick = () => { const n = s.L.length, b = new DataView(new ArrayBuffer(44 + n * 4)), w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))); w(0, 'RIFF'); b.setUint32(4, 36 + n * 4, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 2, true); b.setUint32(24, s.sr, true); b.setUint32(28, s.sr * 4, true); b.setUint16(32, 4, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 4, true); for (let i = 0; i < n; i++) { b.setInt16(44 + i * 4, Math.round(s.L[i] * 32767), true); b.setInt16(46 + i * 4, Math.round(s.R[i] * 32767), true); } const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' })); a.download = 'still-life.wav'; a.click(); };
+</script>
+</body>
+</html>

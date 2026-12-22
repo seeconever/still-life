@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>STILL LIFE</title>
+<style>html,body{margin:0;height:100%;background:#050304;overflow:hidden}canvas{position:absolute;inset:0;margin:auto;max-width:100vw;max-height:100vh;aspect-ratio:16/9;width:100vw;height:auto;object-fit:contain;cursor:pointer}#say{position:absolute;left:0;right:0;bottom:24px;text-align:center;color:#c9a46a;font:italic 17px Georgia,serif;transition:opacity .6s;pointer-events:none}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script></head>
+<body><canvas id="film"></canvas><div id="say">hanging the pictures</div>
+<script type="module">
+// The live player, and the page the renderer drives. ?render=1: no loop, window.__film.frame(t, w, h, fmt) draws one finished frame.
+// Live keys: click = sound, space = pause, left / right = one frame. ?h=1080 picks the live height, ?n=4 the exposures per live frame.
+import { createFilm } from './src/film.js';
+const q = new URLSearchParams(location.search), canvas = document.getElementById('film') || document.body.appendChild(document.createElement('canvas')), say = document.getElementById('say') || document.getElementById('msg'), RENDER = q.has('render'); let film = null;
+const ready = createFilm({ canvas, log: (s) => { say.textContent = s; } }).then((f) => { film = f; if (say.id === 'say') say.style.opacity = 0; if (!RENDER) play(); }, (e) => { say.textContent = String(e.message || e); throw e; });
+window.__film = { ready, frame(t, w = 1920, h = 1080, fmt = 'jpeg', n = null) { film.frame(t, w, h, { n, samples: n === 1 ? 4 : 0 }); return fmt === 'none' ? null : fmt === 'png' ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.95); } };
+function play() {
+  const D = film.duration, H = +(q.get('h') || 720), W = Math.round(H * 16 / 9), n = +(q.get('n') || 1), a = new Audio(); a.src = new URL(a.canPlayType('audio/mp4') ? './audio/still-life.m4a' : './audio/still-life.wav', document.baseURI).href; a.loop = true; let t = 0, last = null, on = true, shown = -1;
+  const tick = (now) => { if (on && last !== null) t = (t + Math.min(0.1, (now - last) / 1000)) % D; if (!a.paused && a.currentTime) t = a.currentTime % D; last = now; const f = Math.floor(t * 24 + 1e-3); if (f !== shown) { shown = f; film.frame(f / 24, W, H, { n, samples: n === 1 ? 4 : 0 }); } requestAnimationFrame(tick); };
+  canvas.onclick = () => { if (a.paused) { a.currentTime = t; a.play().catch(() => {}); on = true; } else a.pause(); };
+  onkeydown = (e) => { if (e.code === 'Space') { on = !on; if (!on) a.pause(); } if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') { on = false; a.pause(); t = (t + (e.code === 'ArrowRight' ? 1 : -1) / 24 + D) % D; } };
+  requestAnimationFrame(tick);
+}
+</script></body></html>

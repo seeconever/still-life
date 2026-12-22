@@ -1,0 +1,8 @@
+node_modules/
+frames/
+WORK/
+*.mp4
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db

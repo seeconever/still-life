@@ -1,0 +1,1 @@
+{"name":"chewing","parts":{"eyeArcUp_L":{"x":-0.17,"y":0.078},"eyeArcUp_R":{"x":0.17,"y":0.078},"brow_L":{"x":-0.17,"y":0.19,"rot":8,"s":0.9,"morph":{"arch":1}},"brow_R":{"x":0.17,"y":0.19,"rot":-8,"s":0.9,"morph":{"arch":1}},"mouth_line":{"x":0,"y":-0.075,"s":[0.8,1.2],"morph":{"smile":0.5}},"blush_L":{"x":-0.3,"y":-0.05},"blush_R":{"x":0.3,"y":-0.05}}}
